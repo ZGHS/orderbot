@@ -1,0 +1,35 @@
+{
+  "name": "orderbot",
+  "version": "1.0.0",
+  "description": "汽车零件销售行业订单自动同步工具",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsc && node dist/index.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "order",
+    "sync",
+    "car-parts",
+    "automation"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@types/node": "^25.6.0",
+    "@types/sqlite3": "^3.1.11",
+    "axios": "^1.15.2",
+    "node-schedule": "^2.1.1",
+    "playwright": "^1.48.1",
+    "sqlite": "^5.1.1",
+    "sqlite3": "^5.1.7",
+    "tesseract.js": "^5.1.1",
+    "winston": "^3.14.2"
+  },
+  "devDependencies": {
+    "@types/node-schedule": "^2.1.8"
+  }
+}

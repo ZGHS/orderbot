@@ -1,0 +1,200 @@
+import sqlite3 from 'sqlite3';
+import { open } from 'sqlite';
+
+// 数据库连接
+let db: any = null;
+
+// 初始化数据库
+export async function initDatabase() {
+  db = await open({
+    filename: './orders.db',
+    driver: sqlite3.Database
+  });
+
+  // 创建表结构
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS websites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      login_url TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      website_id INTEGER NOT NULL,
+      username TEXT NOT NULL,
+      password TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (website_id) REFERENCES websites(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_number TEXT NOT NULL,
+      website_id INTEGER NOT NULL,
+      account_id INTEGER NOT NULL,
+      order_date TEXT NOT NULL,
+      total_amount REAL NOT NULL,
+      status TEXT DEFAULT 'pending',
+      synced BOOLEAN DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(order_number, website_id) -- 确保订单不重复
+    );
+
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      product_name TEXT NOT NULL,
+      quantity INTEGER NOT NULL,
+      price REAL NOT NULL,
+      FOREIGN KEY (order_id) REFERENCES orders(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS task_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      website_id INTEGER NOT NULL,
+      account_id INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      message TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (website_id) REFERENCES websites(id),
+      FOREIGN KEY (account_id) REFERENCES accounts(id)
+    );
+  `);
+
+  return db;
+}
+
+// 获取数据库连接
+export function getDatabase() {
+  if (!db) {
+    throw new Error('Database not initialized');
+  }
+  return db;
+}
+
+// 检查订单是否存在
+export async function checkOrderExists(orderNumber: string, websiteId: number) {
+  const result = await db.get(
+    'SELECT id FROM orders WHERE order_number = ? AND website_id = ?',
+    [orderNumber, websiteId]
+  );
+  return !!result;
+}
+
+// 插入订单
+export async function insertOrder(order: {
+  order_number: string;
+  website_id: number;
+  account_id: number;
+  order_date: string;
+  total_amount: number;
+  items: {
+    product_name: string;
+    quantity: number;
+    price: number;
+  }[];
+}) {
+  // 检查订单是否已存在
+  const exists = await checkOrderExists(order.order_number, order.website_id);
+  if (exists) {
+    return null; // 订单已存在
+  }
+
+  // 开始事务
+  await db.run('BEGIN TRANSACTION');
+  
+  try {
+    // 插入订单
+    const orderResult = await db.run(
+      `INSERT INTO orders (order_number, website_id, account_id, order_date, total_amount)
+       VALUES (?, ?, ?, ?, ?)`,
+      [order.order_number, order.website_id, order.account_id, order.order_date, order.total_amount]
+    );
+
+    const orderId = orderResult.lastID;
+
+    // 插入订单商品
+    for (const item of order.items) {
+      await db.run(
+        `INSERT INTO order_items (order_id, product_name, quantity, price)
+         VALUES (?, ?, ?, ?)`,
+        [orderId, item.product_name, item.quantity, item.price]
+      );
+    }
+
+    await db.run('COMMIT');
+    return orderId;
+  } catch (error) {
+    await db.run('ROLLBACK');
+    throw error;
+  }
+}
+
+// 获取订单列表
+export async function getOrders(limit = 100, offset = 0) {
+  return await db.all(
+    `SELECT o.*, w.name as website_name, a.username as account_username
+     FROM orders o
+     LEFT JOIN websites w ON o.website_id = w.id
+     LEFT JOIN accounts a ON o.account_id = a.id
+     ORDER BY o.created_at DESC
+     LIMIT ? OFFSET ?`,
+    [limit, offset]
+  );
+}
+
+// 记录任务日志
+export async function logTask(websiteId: number, accountId: number, status: string, message?: string) {
+  await db.run(
+    `INSERT INTO task_logs (website_id, account_id, status, message)
+     VALUES (?, ?, ?, ?)`,
+    [websiteId, accountId, status, message]
+  );
+}
+
+// 获取任务日志
+export async function getTaskLogs(limit = 100, offset = 0) {
+  return await db.all(
+    `SELECT t.*, w.name as website_name, a.username as account_username
+     FROM task_logs t
+     LEFT JOIN websites w ON t.website_id = w.id
+     LEFT JOIN accounts a ON t.account_id = a.id
+     ORDER BY t.created_at DESC
+     LIMIT ? OFFSET ?`,
+    [limit, offset]
+  );
+}
+
+// 网站相关操作
+export async function addWebsite(website: { name: string; url: string; login_url: string }) {
+  const result = await db.run(
+    `INSERT INTO websites (name, url, login_url)
+     VALUES (?, ?, ?)`,
+    [website.name, website.url, website.login_url]
+  );
+  return result.lastID;
+}
+
+export async function getWebsites() {
+  return await db.all('SELECT * FROM websites');
+}
+
+// 账号相关操作
+export async function addAccount(account: { website_id: number; username: string; password: string }) {
+  const result = await db.run(
+    `INSERT INTO accounts (website_id, username, password)
+     VALUES (?, ?, ?)`,
+    [account.website_id, account.username, account.password]
+  );
+  return result.lastID;
+}
+
+export async function getAccounts(websiteId?: number) {
+  if (websiteId) {
+    return await db.all('SELECT * FROM accounts WHERE website_id = ?', [websiteId]);
+  }
+  return await db.all('SELECT * FROM accounts');
+}

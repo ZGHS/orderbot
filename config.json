@@ -1,0 +1,12 @@
+{
+  "websites": [],
+  "schedule": {
+    "enabled": false,
+    "cron": "0 * * * *"
+  },
+  "erp": {
+    "enabled": false,
+    "url": "",
+    "api_key": ""
+  }
+}
